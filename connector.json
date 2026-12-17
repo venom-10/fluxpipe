@@ -1,0 +1,20 @@
+{
+  "connector.class":"io.debezium.connector.postgresql.PostgresConnector",
+  "database.hostname":"postgres",
+  "database.user":"postgres",
+  "database.password":"local",
+  "database.dbname":"flux",
+  "plugin.name":"pgoutput",
+  "publication.autocreate.mode":"filtered",
+  "slot.name":"flux_orders",
+  "topic.prefix":"shop",
+  "table.include.list":"public.orders",
+  "snapshot.mode":"initial",
+  "tombstones.on.delete":"false",
+  "key.converter":"org.apache.kafka.connect.json.JsonConverter",
+  "value.converter":"org.apache.kafka.connect.json.JsonConverter",
+  "key.converter.schemas.enable":"false",
+  "value.converter.schemas.enable":"false",
+  "topic.creation.default.partitions":"3",
+  "topic.creation.default.replication.factor":"1"
+}
