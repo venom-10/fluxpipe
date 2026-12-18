@@ -1,0 +1,107 @@
+name: fluxpipe
+x-java: &java
+  image: fluxpipe-local:1
+  mem_limit: 512m
+  restart: unless-stopped
+  depends_on:
+    postgres: {condition: service_healthy}
+    kafka: {condition: service_healthy}
+    clickhouse: {condition: service_healthy}
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: local
+      POSTGRES_DB: flux
+    command: [postgres, -c, wal_level=logical]
+    volumes:
+      - pg:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h localhost -U postgres -d flux"]
+      interval: 3s
+      retries: 30
+  kafka:
+    image: apache/kafka:4.1.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes: [broker:/tmp/kraft-combined-logs]
+    healthcheck:
+      test: ["CMD-SHELL","/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 15s
+      retries: 10
+  connect:
+    image: quay.io/debezium/connect:3.3
+    depends_on:
+      kafka: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: flux
+      CONFIG_STORAGE_TOPIC: flux_config
+      OFFSET_STORAGE_TOPIC: flux_offsets
+      STATUS_STORAGE_TOPIC: flux_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+  register:
+    image: quay.io/debezium/connect:3.3
+    depends_on: [connect]
+    volumes: ["./connector.json:/connector.json:ro,Z"]
+    entrypoint: ["/bin/bash","-ec"]
+    command:
+      - |
+        curl -fsS --retry 40 --retry-delay 3 --retry-all-errors -X PUT -H 'Content-Type: application/json' --data @/connector.json http://connect:8083/connectors/orders/config
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_PASSWORD: local
+    volumes:
+      - analytics:/var/lib/clickhouse
+      - ./sink.sql:/docker-entrypoint-initdb.d/sink.sql:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL","clickhouse-client --password local -q 'EXISTS TABLE orders_current' | grep 1"]
+      interval: 5s
+      retries: 30
+  api:
+    <<: *java
+    build: .
+    environment: {ROLE: api}
+    ports: ["127.0.0.1:18080:8080"]
+  worker:
+    <<: *java
+    environment: {ROLE: worker}
+    deploy: {replicas: 2}
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    ports: ["127.0.0.1:19090:9090"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro,Z
+      - metrics:/prometheus
+  grafana:
+    image: grafana/grafana:13.4.0
+    ports: ["127.0.0.1:13000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: fluxpipe
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/flux.json
+    volumes:
+      - ./monitoring/provisioning:/etc/grafana/provisioning:ro,Z
+      - ./monitoring/boards:/dashboards:ro,Z
+      - grafana:/var/lib/grafana
+volumes:
+  pg:
+  analytics:
+  broker:
+  metrics:
+  grafana:
