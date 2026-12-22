@@ -80,6 +80,7 @@ services:
     environment: {ROLE: api}
     ports: ["127.0.0.1:18080:8080"]
   worker:
+    pull_policy: never
     <<: *java
     environment: {ROLE: worker}
     deploy: {replicas: 2}

@@ -28,8 +28,14 @@ class Worker {
     private final KafkaListenerEndpointRegistry listeners;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     private final AtomicInteger active;
+    private final URI sinkUrl;
+    private final String password;
 
-    Worker(Store store, ObjectMapper json, MeterRegistry metrics, KafkaListenerEndpointRegistry listeners) {
+    Worker(Store store, ObjectMapper json, MeterRegistry metrics, KafkaListenerEndpointRegistry listeners,
+           @org.springframework.beans.factory.annotation.Value("${fluxpipe.clickhouse.url:http://clickhouse:8123}") String url,
+           @org.springframework.beans.factory.annotation.Value("${fluxpipe.clickhouse.password:local}") String password) {
+        this.sinkUrl = URI.create(url + "/?wait_end_of_query=1&query=INSERT%20INTO%20order_versions%20FORMAT%20JSONEachRow");
+        this.password = password;
         this.store = store;
         this.json = json;
         this.metrics = metrics;
@@ -106,9 +112,8 @@ class Worker {
     }
 
     private void insert(String body) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create(
-                "http://clickhouse:8123/?wait_end_of_query=1&query=INSERT%20INTO%20order_versions%20FORMAT%20JSONEachRow"))
-            .timeout(Duration.ofSeconds(12)).header("X-ClickHouse-Key", "local")
+        var request = HttpRequest.newBuilder(sinkUrl)
+            .timeout(Duration.ofSeconds(12)).header("X-ClickHouse-Key", password)
             .POST(HttpRequest.BodyPublishers.ofString(body)).build();
         var response = client.send(request,HttpResponse.BodyHandlers.ofString());
         if (response.statusCode()!=200 || !response.body().isBlank())
