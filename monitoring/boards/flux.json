@@ -1,0 +1,252 @@
+{
+  "uid": "fluxpipe",
+  "title": "FluxPipe · Orders",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Active workers",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fluxprom"
+      },
+      "targets": [
+        {
+          "expr": "sum(fluxpipe_running)",
+          "refId": "A",
+          "legendFormat": "Active workers",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "id": 2,
+      "title": "CDC task up",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fluxprom"
+      },
+      "targets": [
+        {
+          "expr": "max(fluxpipe_connector)",
+          "refId": "A",
+          "legendFormat": "CDC task up",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "id": 3,
+      "title": "ClickHouse reachable",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fluxprom"
+      },
+      "targets": [
+        {
+          "expr": "max(fluxpipe_sink)",
+          "refId": "A",
+          "legendFormat": "ClickHouse reachable",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "id": 4,
+      "title": "Kafka lag · records",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fluxprom"
+      },
+      "targets": [
+        {
+          "expr": "max(fluxpipe_lag)",
+          "refId": "A",
+          "legendFormat": "Kafka lag · records",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "id": 5,
+      "title": "Outcomes per second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fluxprom"
+      },
+      "targets": [
+        {
+          "expr": "sum by(outcome) (rate(fluxpipe_events_total[1m]))",
+          "refId": "A",
+          "legendFormat": "{{outcome}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 6,
+      "title": "Kafka to sink · p95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fluxprom"
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95,sum by(le)(rate(fluxpipe_delivery_seconds_bucket[1m])))",
+          "refId": "A",
+          "legendFormat": "Kafka to sink · p95",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 7,
+      "title": "Quality failures · last 5m",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fluxprom"
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(fluxpipe_events_total{outcome=\"invalid\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "Quality failures · last 5m",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 8,
+      "title": "Batch failures · last 5m",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fluxprom"
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(fluxpipe_failures_total[5m]))",
+          "refId": "A",
+          "legendFormat": "Batch failures · last 5m",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      }
+    }
+  ]
+}
