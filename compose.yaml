@@ -8,6 +8,11 @@ x-java: &java
     kafka: {condition: service_healthy}
     clickhouse: {condition: service_healthy}
 services:
+  broker-init:
+    image: apache/kafka:4.1.1
+    user: "0:0"
+    entrypoint: ["chown","appuser","/data"]
+    volumes: [broker:/data]
   postgres:
     image: postgres:17
     environment:
@@ -22,6 +27,8 @@ services:
       interval: 3s
       retries: 30
   kafka:
+    depends_on:
+      broker-init: {condition: service_completed_successfully}
     image: apache/kafka:4.1.1
     environment:
       KAFKA_NODE_ID: 1
