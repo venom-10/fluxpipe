@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.*;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
@@ -30,12 +31,15 @@ class Worker {
     private final AtomicInteger active;
     private final URI sinkUrl;
     private final String password;
+    private final String user;
 
     Worker(Store store, ObjectMapper json, MeterRegistry metrics, KafkaListenerEndpointRegistry listeners,
-           @org.springframework.beans.factory.annotation.Value("${fluxpipe.clickhouse.url:http://clickhouse:8123}") String url,
-           @org.springframework.beans.factory.annotation.Value("${fluxpipe.clickhouse.password:local}") String password) {
+           @Value("${fluxpipe.clickhouse.url:http://clickhouse:8123}") String url,
+           @Value("${fluxpipe.clickhouse.user:default}") String user,
+           @Value("${fluxpipe.clickhouse.password:local}") String password) {
         this.sinkUrl = URI.create(url + "/?wait_end_of_query=1&query=INSERT%20INTO%20order_versions%20FORMAT%20JSONEachRow");
         this.password = password;
+        this.user = user;
         this.store = store;
         this.json = json;
         this.metrics = metrics;
@@ -70,6 +74,7 @@ class Worker {
             deliver(batch);
         } catch (Exception error) {
             metrics.counter("fluxpipe.failures").increment();
+            org.slf4j.LoggerFactory.getLogger(Worker.class).warn("Delivery retry for {} records: {}", batch.size(), error.toString());
             throw new IllegalStateException("Retrying uncommitted batch", error);
         }
     }
@@ -113,7 +118,8 @@ class Worker {
 
     private void insert(String body) throws Exception {
         var request = HttpRequest.newBuilder(sinkUrl)
-            .timeout(Duration.ofSeconds(12)).header("X-ClickHouse-Key", password)
+            .timeout(Duration.ofSeconds(12)).header("X-ClickHouse-User", user)
+            .header("X-ClickHouse-Key", password)
             .POST(HttpRequest.BodyPublishers.ofString(body)).build();
         var response = client.send(request,HttpResponse.BodyHandlers.ofString());
         if (response.statusCode()!=200 || !response.body().isBlank())

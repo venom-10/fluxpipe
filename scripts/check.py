@@ -124,7 +124,6 @@ def benchmark(n, workers):
     wait("worker count", lambda: scalar("sum(fluxpipe_running)") == workers)
     time.sleep(8)
     base = time.time_ns() // 1000
-    bounds = f"between {base+1} and {base+n}"
     pg(f"""insert into orders select {base}+i,'Bench',1000+i,'PAID'
            from generate_series(1,500) i""")
     wait("warmup", lambda: pg(f"select count(*) from deliveries where order_id between {base+1} and {base+500} and delivered") == "500")
@@ -141,7 +140,10 @@ def benchmark(n, workers):
     elapsed, p50, p95 = map(float,timing.split("|"))
     compose("restart","worker")
     wait("restart", lambda: scalar("sum(fluxpipe_running)") == workers and scalar("max(fluxpipe_lag)") == 0)
-    time.sleep(8)
+    marker = base + n + 1
+    pg(f"insert into orders values ({marker},'Restart',1500,'PAID')")
+    wait("post-restart CDC", lambda: pg(f"select count(*) from deliveries where order_id={marker} and delivered") == "1")
+    wait("settled offsets", lambda: scalar("max(fluxpipe_lag)") == 0)
     result = ch(f"""SELECT count(),uniqExact(id),countIf(amount_cents!=id-{base}+1000 OR status!='PAID')
                     FROM orders_current WHERE id {bounds}""")
     total, unique, wrong = map(int,result.split())
