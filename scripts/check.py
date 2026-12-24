@@ -64,7 +64,7 @@ def monitoring():
     dashboard = request(GRAFANA + "/api/dashboards/uid/fluxpipe")["dashboard"]
     for panel in dashboard["panels"]:
         expr = panel["targets"][0]["expr"]
-        values = query(expr, True)
+        values = wait(panel["title"], lambda: query(expr, True), 30)
         assert values, panel["title"]
         print(panel["title"], [v["value"][1] for v in values])
     assert scalar("max(fluxpipe_connector)") == scalar("max(fluxpipe_sink)") == 1
@@ -75,7 +75,7 @@ def demo():
     state = request(API)
     assert state["running"] and "PAID" in state["rules"]["statuses"]
     assert state["rules"]["minCents"] <= 500 and "PENDING" not in state["rules"]["statuses"]
-    wait("snapshot", lambda: ch("SELECT count() FROM orders_current WHERE id IN (1,2,3)") == "1"
+    wait("snapshot", lambda: ch("SELECT groupArray(id) FROM orders_current WHERE id IN (1,2,3)") == "[1]"
          and pg("select count(*) from deliveries where event_id like 'r:%' and delivered") != "0")
     key = time.time_ns() // 1000
     count = f"SELECT count() FROM orders_current WHERE id={key}"
@@ -85,28 +85,34 @@ def demo():
         pg(f"insert into orders values ({key},'Example',500,'PAID')")
         wait("visible lag", lambda: (scalar("max(fluxpipe_lag)") or 0) > 0)
         assert ch(count) == "0"
+        request(API + "/rules", dict(state["rules"], uppercase=True))
+        request(API + "/running", True)
+        wait("resume and mapping", lambda: ch(count+" AND customer='EXAMPLE'") == "1")
     finally:
         request(API + "/running", True)
-    wait("resume", lambda: ch(count) == "1")
+        request(API + "/rules", state["rules"])
     pg(f"update orders set amount_cents=-1 where id={key}")
     wait("quarantine", lambda: any(row["order_id"] == key and row["reason"] == "amount"
                                    for row in request(API + "/quarantine")) and ch(count) == "0")
     # Replay the exact Debezium envelope under another Kafka offset.
     raw = pg(f"select payload from deliveries where order_id={key} and outcome='invalid'")
+    duplicates = 'sum(fluxpipe_events_total{outcome="duplicate"})'
+    baseline = scalar(duplicates) or 0
     compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-producer.sh",
             "--bootstrap-server", "kafka:9092", "--topic", "shop.public.orders", data=raw+"\n")
-    wait("duplicate", lambda: (scalar('sum(fluxpipe_events_total{outcome="duplicate"})') or 0) > 0)
+    wait("duplicate", lambda: (scalar(duplicates) or 0) > baseline)
     assert pg(f"select count(*) from deliveries where order_id={key}") == "2"
     print("Snapshot, pause, resume, invalidation and duplicate checks passed", flush=True)
     try:
+        failures = scalar("sum(fluxpipe_failures_total)") or 0
         compose("stop", "clickhouse")
         pg(f"update orders set amount_cents=900 where id={key}")
         wait("pending delivery", lambda: pg(f"select count(*) from deliveries where order_id={key} and not delivered") == "1")
         wait("sink down", lambda: scalar("max(fluxpipe_sink)") == 0)
-        wait("retry", lambda: (scalar("sum(fluxpipe_failures_total)") or 0) > 0)
+        wait("retry", lambda: (scalar("sum(fluxpipe_failures_total)") or 0) > failures)
         compose("restart", "worker")
     finally:
-        compose("start", "clickhouse")
+        compose("up", "-d", "--no-deps", "--wait", "clickhouse")
     wait("restart recovery", lambda: ch(count+" AND amount_cents=900") == "1")
     pg(f"update orders set status='PENDING' where id={key}")
     wait("filter", lambda: ch(count) == "0")
